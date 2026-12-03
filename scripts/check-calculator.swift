@@ -438,6 +438,205 @@ struct CalculatorChecks {
                      && abs(partnerSnapshot.annualSalary - (partnerSnapshot.netMonthlySalary * 12 + savedPartner.yearEndBonus)) < 0.01,
                      "家庭成员独立税后工资或年终奖计算失败")
 
-        print("通过：新增独立工作时间、秒薪/年薪开关与计算回归检查；并覆盖薪资计算、节假日与补班、配置兼容、家庭成员税后档案、窗口锁定、愿望清单、提醒、隐私模式、动画及多语言配置")
+        // Work assessment V2: six dimensions, backwards compatibility, economic inputs and monotonicity.
+        var assessment = WorkAssessmentProfile()
+        assessment.commuteMinutesPerDay = 120
+        assessment.annualLeaveDays = 10
+        assessment.paidSickLeaveDays = 3
+        assessment.workFromHomeDaysPerWeek = 1
+        assessment.stabilityRating = 4
+        assessment.managerRating = 4
+        assessment.teamRating = 4
+        assessment.workplaceRating = 3
+        assessment.benefitsRating = 4
+        assessment.growthRating = 5
+        assessment.autonomyRating = 4
+        assessment.totalExperienceYears = 4
+        assessment.industry = "软件与教育信息化"
+        assessment.workCity = "上海"
+        let assessmentScore = WorkAssessmentCalculator.evaluate(profile: assessment, settings: settings, now: date(2026, 11, 24), calendar: calendar)
+        precondition(assessmentScore.total >= 0 && assessmentScore.total <= 100, "工作综合评分必须在 0–100 分")
+        precondition(assessmentScore.dimensions.count == 6, "V2 必须包含六个评分维度")
+        precondition(abs(WorkAssessmentCalculator.weights.reduce(0.0) { $0 + $1.1 } - 1.0) < 0.0001, "六维权重合计必须为 100%")
+        precondition(abs(assessmentScore.dimensions[0].weight - 0.25) < 0.0001
+                     && abs(assessmentScore.dimensions[1].weight - 0.20) < 0.0001
+                     && abs(assessmentScore.dimensions[2].weight - 0.15) < 0.0001,
+                     "V2 六维权重配置错误")
+        precondition(assessmentScore.dailyWorkHours == 8 && assessmentScore.dailyCommuteHours == 2, "工作评分未正确读取上下班和通勤时间")
+        var longerCommute = assessment
+        longerCommute.commuteMinutesPerDay = 240
+        let longerCommuteScore = WorkAssessmentCalculator.evaluate(profile: longerCommute, settings: settings, now: date(2026, 11, 24), calendar: calendar)
+        precondition(longerCommuteScore.effectiveHourlyValue < assessmentScore.effectiveHourlyValue
+                     && longerCommuteScore.dimensions[1].score < assessmentScore.dimensions[1].score,
+                     "通勤时间增加后，折算时薪和工作生活评分应下降")
+        var overtimeAssessment = assessment
+        overtimeAssessment.weeklyOvertimeHours = 10
+        let overtimeScore = WorkAssessmentCalculator.evaluate(profile: overtimeAssessment, settings: settings, now: date(2026, 11, 24), calendar: calendar)
+        precondition(overtimeScore.effectiveHourlyValue < assessmentScore.effectiveHourlyValue
+                     && overtimeScore.dimensions[1].score < assessmentScore.dimensions[1].score,
+                     "增加每周加班时间后，有效时薪和工作生活评分应下降")
+        var benefitsAssessment = assessment
+        benefitsAssessment.shuttleProvided = true
+        benefitsAssessment.shuttleMonthlySavings = 500
+        benefitsAssessment.cafeteriaProvided = true
+        benefitsAssessment.mealSavingsPerWorkday = 20
+        let benefitsScore = WorkAssessmentCalculator.evaluate(profile: benefitsAssessment, settings: settings, now: date(2026, 11, 24), calendar: calendar)
+        precondition(benefitsScore.annualBenefitSavings > assessmentScore.annualBenefitSavings
+                     && benefitsScore.effectiveHourlyValue > assessmentScore.effectiveHourlyValue,
+                     "班车和食堂的可量化节省应计入经济价值")
+        var cityAssessment = assessment
+        cityAssessment.cityTier = .tierThree
+        let lowerCostCityScore = WorkAssessmentCalculator.evaluate(profile: cityAssessment, settings: settings, now: date(2026, 11, 24), calendar: calendar)
+        precondition(lowerCostCityScore.dimensions[5].score > assessmentScore.dimensions[5].score,
+                     "其他条件相同时，较低生活成本城市的地域适配分不应更低")
+        var referenceAssessment = assessment
+        referenceAssessment.referenceAnnualSalary = 300000
+        let referenceScore = WorkAssessmentCalculator.evaluate(profile: referenceAssessment, settings: settings, now: date(2026, 11, 24), calendar: calendar)
+        precondition(referenceScore.dimensions[0].score != assessmentScore.dimensions[0].score,
+                     "填写市场参考年薪后，薪酬竞争力维度应切换为相对比较")
+        let assessmentRoundTrip = try! JSONDecoder().decode(WorkAssessmentProfile.self, from: JSONEncoder().encode(assessment))
+        precondition(assessmentRoundTrip == assessment, "工作评分 V2 用户配置 JSON 持久化往返失败")
+        var zeroValueAssessment = assessment
+        zeroValueAssessment.monthlyHousingCost = 0
+        zeroValueAssessment.monthlyHousingCostEntered = true
+        zeroValueAssessment.commuteMinutesPerDay = 0
+        zeroValueAssessment.weeklyOvertimeHours = 0
+        let zeroValueScore = WorkAssessmentCalculator.evaluate(profile: zeroValueAssessment, settings: settings, now: date(2026, 11, 24), calendar: calendar)
+        precondition(zeroValueScore.completenessGroups.first(where: { $0.id == "location" })?.missingItems.contains("月住房支出") == false,
+                     "月住房支出为 0 元必须视为有效填写")
+        precondition(zeroValueScore.completenessGroups.first(where: { $0.id == "schedule" })?.missingItems.contains("每日往返通勤") == false,
+                     "每日通勤为 0 分钟必须视为有效填写")
+        precondition(zeroValueScore.completenessGroups.first(where: { $0.id == "schedule" })?.missingItems.contains("每周加班") == false,
+                     "每周加班为 0 小时必须视为有效填写")
+        var completeAssessment = assessment
+        completeAssessment.industry = "软件 / 教育信息化"
+        completeAssessment.workCity = "上海"
+        completeAssessment.educationForm = .openUniversity
+        let completeScore = WorkAssessmentCalculator.evaluate(profile: completeAssessment, settings: settings, now: date(2026, 11, 24), calendar: calendar)
+        precondition(completeScore.dataCompleteness == 100,
+                     "所有必填文本已填写时，合法的 0 值、false 和默认枚举不能导致完善度不足")
+        var optionalReference = completeAssessment
+        optionalReference.referenceAnnualSalary = 0
+        let optionalReferenceScore = WorkAssessmentCalculator.evaluate(profile: optionalReference, settings: settings, now: date(2026, 11, 24), calendar: calendar)
+        precondition(optionalReferenceScore.dataCompleteness == 100,
+                     "可选的同城同岗参考年薪不应影响资料完善度")
+        precondition(completeScore.completenessGroups.map(\.id) == ["personal", "salary", "location", "schedule", "benefits", "employment"],
+                     "资料完善度必须覆盖六个明确类别")
+        var explicitlyNoBenefits = completeAssessment
+        explicitlyNoBenefits.shuttleProvided = false
+        explicitlyNoBenefits.cafeteriaProvided = false
+        let noBenefitsScore = WorkAssessmentCalculator.evaluate(profile: explicitlyNoBenefits, settings: settings, now: date(2026, 11, 24), calendar: calendar)
+        precondition(noBenefitsScore.completenessGroups.first(where: { $0.id == "benefits" })?.missingItems.isEmpty == true,
+                     "没有班车和食堂属于有效选项，不应要求填写对应金额")
+        let zeroHousingRoundTrip = try! JSONDecoder().decode(WorkAssessmentProfile.self, from: JSONEncoder().encode(zeroValueAssessment))
+        precondition(zeroHousingRoundTrip.monthlyHousingCostEntered && zeroHousingRoundTrip.monthlyHousingCost == 0,
+                     "月住房支出为 0 的确认状态必须正确持久化")
+        var afterTaxAssessmentSettings = settings
+        afterTaxAssessmentSettings.useAfterTaxSalary = true
+        let afterTaxAssessment = WorkAssessmentCalculator.evaluate(profile: assessment, settings: afterTaxAssessmentSettings, now: date(2026, 11, 24), calendar: calendar)
+        precondition(afterTaxAssessment.effectiveHourlyValue < assessmentScore.effectiveHourlyValue, "启用税后工资计算时，工作评分应使用税后年薪")
+        var sensitivitySettings = settings
+        sensitivitySettings.monthlySalary = 9000 // Avoid a capped 100-point compensation score hiding economic-input sensitivity.
+        let sensitivityBaseline = WorkAssessmentCalculator.evaluate(profile: assessment, settings: sensitivitySettings, now: date(2026, 11, 24), calendar: calendar)
+        func assertDimensionChanges(_ label: String, profile: WorkAssessmentProfile = assessment, settings changedSettings: SalarySettings = sensitivitySettings, dimension: Int) {
+            let changed = WorkAssessmentCalculator.evaluate(profile: profile, settings: changedSettings, now: date(2026, 11, 24), calendar: calendar)
+            precondition(abs(changed.dimensions[dimension].score - sensitivityBaseline.dimensions[dimension].score) > 0.0001,
+                         "\(label) 已变化，但对应评分维度没有变化")
+        }
+        var changedContract = assessment; changedContract.contractType = .dispatch
+        assertDimensionChanges("合同类型", profile: changedContract, dimension: 4)
+        var changedStability = assessment; changedStability.stabilityRating = 1
+        assertDimensionChanges("岗位稳定性", profile: changedStability, dimension: 4)
+        var changedInsurance = assessment; changedInsurance.socialInsuranceCompliant = 1
+        assertDimensionChanges("社保公积金评价", profile: changedInsurance, dimension: 4)
+        var changedWage = assessment; changedWage.wagePaymentReliability = 1
+        assertDimensionChanges("工资发放评价", profile: changedWage, dimension: 4)
+        var changedManager = assessment; changedManager.managerRating = 1
+        assertDimensionChanges("管理方式评价", profile: changedManager, dimension: 3)
+        var changedTeam = assessment; changedTeam.teamRating = 1
+        assertDimensionChanges("团队评价", profile: changedTeam, dimension: 3)
+        var changedWorkplace = assessment; changedWorkplace.workplaceRating = 1
+        assertDimensionChanges("办公环境评价", profile: changedWorkplace, dimension: 3)
+        var changedBenefitsRating = assessment; changedBenefitsRating.benefitsRating = 1
+        assertDimensionChanges("福利体验评价", profile: changedBenefitsRating, dimension: 3)
+        var changedGrowth = assessment; changedGrowth.growthRating = 1
+        assertDimensionChanges("职业成长评价", profile: changedGrowth, dimension: 2)
+        var changedAutonomy = assessment; changedAutonomy.autonomyRating = 1
+        assertDimensionChanges("工作自主性", profile: changedAutonomy, dimension: 2)
+        var changedTransferability = assessment; changedTransferability.skillTransferability = 1
+        assertDimensionChanges("技能可迁移性", profile: changedTransferability, dimension: 2)
+        var changedHousing = assessment; changedHousing.monthlyHousingCost = 6000
+        assertDimensionChanges("住房支出", profile: changedHousing, dimension: 5)
+        var changedSubsidy = assessment; changedSubsidy.monthlyHousingSubsidy = 1500
+        assertDimensionChanges("住房补贴", profile: changedSubsidy, dimension: 5)
+        var changedSickLeave = assessment; changedSickLeave.paidSickLeaveDays = 10
+        assertDimensionChanges("带薪病假", profile: changedSickLeave, dimension: 1)
+        var changedRemote = assessment; changedRemote.workFromHomeDaysPerWeek = 3
+        assertDimensionChanges("居家办公", profile: changedRemote, dimension: 1)
+        var changedStandby = assessment; changedStandby.weeklyStandbyHours = 10
+        assertDimensionChanges("每周待命", profile: changedStandby, dimension: 1)
+        var changedMealSavings = assessment; changedMealSavings.cafeteriaProvided = true; changedMealSavings.mealSavingsPerWorkday = 30
+        let mealSavingsScore = WorkAssessmentCalculator.evaluate(profile: changedMealSavings, settings: sensitivitySettings, now: date(2026, 11, 24), calendar: calendar)
+        precondition(mealSavingsScore.annualBenefitSavings > sensitivityBaseline.annualBenefitSavings
+                     && mealSavingsScore.effectiveHourlyValue > sensitivityBaseline.effectiveHourlyValue,
+                     "食堂节省金额必须反映到年度福利价值和有效折算时薪")
+        var changedShuttleTime = assessment; changedShuttleTime.shuttleProvided = true; changedShuttleTime.shuttleExtraCommuteMinutes = 30
+        assertDimensionChanges("班车额外通勤时间", profile: changedShuttleTime, dimension: 1)
+        func assertTotalChanges(_ label: String, profile changedProfile: WorkAssessmentProfile) {
+            let changed = WorkAssessmentCalculator.evaluate(profile: changedProfile, settings: sensitivitySettings, now: date(2026, 11, 24), calendar: calendar)
+            precondition(abs(changed.total - sensitivityBaseline.total) > 0.000001, "\(label) 变化后综合分必须重新计算并发生变化")
+        }
+        var changedAge = assessment; changedAge.age = 80; assertTotalChanges("年龄", profile: changedAge)
+        var changedEducation = assessment; changedEducation.education = .master; assertTotalChanges("学历", profile: changedEducation)
+        var changedSchool = assessment; changedSchool.schoolTier = .top; assertTotalChanges("院校层次", profile: changedSchool)
+        var changedForm = assessment; changedForm.educationForm = .fullTime; assertTotalChanges("学习形式", profile: changedForm)
+        var changedExperience = assessment; changedExperience.totalExperienceYears = 15; assertTotalChanges("工作年限", profile: changedExperience)
+        var changedTenure = assessment; changedTenure.currentTenureYears = 8; assertTotalChanges("本公司年限", profile: changedTenure)
+        var changedRole = assessment; changedRole.roleLevel = .lead; assertTotalChanges("岗位级别", profile: changedRole)
+        var changedIndustry = assessment; changedIndustry.industry = "传统零售"; assertTotalChanges("行业", profile: changedIndustry)
+        var changedCityName = assessment; changedCityName.workCity = "杭州"; assertTotalChanges("工作城市", profile: changedCityName)
+        var changedCityTier = assessment; changedCityTier.cityTier = .tierThree; assertTotalChanges("城市层级", profile: changedCityTier)
+        var changedHometown = assessment; changedHometown.isHometown.toggle(); assertTotalChanges("家乡就业", profile: changedHometown)
+        var changedCompany = assessment; changedCompany.companyType = .government; assertTotalChanges("公司类型", profile: changedCompany)
+        var changedShuttleToggle = assessment; changedShuttleToggle.shuttleProvided.toggle(); assertTotalChanges("班车开关", profile: changedShuttleToggle)
+        var changedCafeteriaToggle = assessment; changedCafeteriaToggle.cafeteriaProvided.toggle(); assertTotalChanges("食堂开关", profile: changedCafeteriaToggle)
+        var changedReference = assessment; changedReference.referenceAnnualSalary = 300000; assertTotalChanges("参考年薪", profile: changedReference)
+        var changedSalarySettings = sensitivitySettings; changedSalarySettings.monthlySalary += 2000
+        assertDimensionChanges("月薪配置", settings: changedSalarySettings, dimension: 0)
+        var changedBonusSettings = sensitivitySettings; changedBonusSettings.yearEndBonus += 20000
+        assertDimensionChanges("年终奖配置", settings: changedBonusSettings, dimension: 0)
+        var changedScheduleSettings = settings; changedScheduleSettings.endHour += 2
+        assertDimensionChanges("上下班时间配置", settings: changedScheduleSettings, dimension: 1)
+        let legacyAssessmentJSON = #"{"commuteMinutesPerDay":90,"annualLeaveDays":8,"stabilityRating":4,"managerRating":2,"companyType":"民营企业"}"#.data(using: .utf8)!
+        let legacyAssessment = try! JSONDecoder().decode(WorkAssessmentProfile.self, from: legacyAssessmentJSON)
+        precondition(legacyAssessment.commuteMinutesPerDay == 90 && legacyAssessment.annualLeaveDays == 8
+                     && legacyAssessment.stabilityRating == 4 && legacyAssessment.managerRating == 2
+                     && legacyAssessment.age == 25 && legacyAssessment.education == .bachelor,
+                     "V1 工作评分数据迁移到 V2 时必须保留旧字段并填充新字段默认值")
+        precondition(legacyAssessment.educationForm == .unspecified,
+                     "V1 旧数据没有学习形式字段时应标记为未填写，不能擅自推断为全日制")
+        precondition(!legacyAssessment.monthlyHousingCostEntered,
+                     "旧数据中未填写住房支出时，不应错误标记为已确认")
+        let legacyPositiveHousingJSON = #"{"monthlyHousingCost":2500}"#.data(using: .utf8)!
+        let legacyPositiveHousing = try! JSONDecoder().decode(WorkAssessmentProfile.self, from: legacyPositiveHousingJSON)
+        precondition(legacyPositiveHousing.monthlyHousingCostEntered,
+                     "旧数据中已有正数住房支出时，应自动迁移为已确认")
+        precondition(legacyAssessment.confirmedFields.contains("commuteMinutesPerDay")
+                     && legacyAssessment.confirmedFields.contains("annualLeaveDays")
+                     && legacyAssessment.confirmedFields.contains("stabilityRating"),
+                     "旧版非默认资料应迁移为已确认，避免升级后进度归零")
+        var partTimeAssessment = assessment
+        partTimeAssessment.educationForm = .openUniversity
+        let partTimeRoundTrip = try! JSONDecoder().decode(WorkAssessmentProfile.self, from: JSONEncoder().encode(partTimeAssessment))
+        precondition(partTimeRoundTrip.educationForm == .openUniversity,
+                     "非全日制/开放教育形式必须正确持久化")
+        var invalidAssessment = assessment
+        invalidAssessment.commuteMinutesPerDay = 999
+        invalidAssessment.weeklyOvertimeHours = 999
+        let clampedAssessment = try! JSONDecoder().decode(WorkAssessmentProfile.self, from: JSONEncoder().encode(invalidAssessment))
+        precondition(clampedAssessment.commuteMinutesPerDay == 600 && clampedAssessment.weeklyOvertimeHours == 100,
+                     "V2 工作评分输入反序列化边界校验失败")
+
+        print("通过：薪资计算、自然周/月、节假日与补班、配置兼容、家庭成员税后档案、窗口锁定、愿望清单、提醒、隐私模式、动画、多语言及工作评分 V2 模型回归检查")
     }
 }

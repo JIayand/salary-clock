@@ -15,7 +15,7 @@
   <img src="https://img.shields.io/badge/license-MIT-blue.svg" alt="MIT License">
 </p>
 
-**当前版本：1.2.3**
+**当前版本：1.3.0**
 
 版本变更记录见 [CHANGELOG.md](CHANGELOG.md)。关于页面按大版本分组、小版本逐项选择；每条更新内容独立编号展示，默认定位当前安装版本。
 
@@ -71,6 +71,7 @@
 - 界面语言：简体中文、繁体中文、English；应用界面语言在设置中选择并自动保存。日期和时间格式采用 macOS 当前 Locale，跟随系统「语言与地区」设置
 - 金额支持 0–6 位小数、百分比支持 0–4 位小数；秒薪独立支持 0–6 位小数，默认 4 位；可编辑金额、数量和时间均支持键盘直接输入，选择器/步进器仅作辅助；桌面窗口约每 100ms 更新一次
 - 统计信息可分别开关，支持精简显示
+- 当前工作评分 V2：在「设置 → 工作评分」自动读取当前薪资、年终奖、工作日、上下班时间和午休；补充年龄、学历、院校层次、学习形式（全日制/非全日制研究生/成人教育/开放教育/自考等）、工作年限、岗位级别、行业、城市层级、家乡就业、住房成本、通勤、加班/待命、班车、食堂、合同及劳动保障、管理/团队/成长等资料。设置页按个人背景、城市住房、工时福利、劳动保障和工作体验分组；资料完善度按个人背景、薪酬、城市住房、工时通勤、公司福利、劳动保障与工作体验六类加权统计，并可展开查看待完善项。数值 0、布尔 false、合法枚举默认选项均视为有效值；只有必填文本为空、学习形式未指定、薪资设置月薪无效等情况才计为待完善。明确没有班车/食堂后不要求填写对应金额；同城同岗参考年薪为可选项。数字输入在输入到合法范围内时即时更新评分，失焦或提交时统一校验。生成六维（薪酬回报 25%、工作生活 20%、职业发展 15%、福利环境 15%、稳定保障 15%、地域适配 10%）综合评价、雷达图、经济价值拆解、资料完整度和改进建议；支持导出 HTML 报告并由浏览器打印为 PDF。年龄、学历、院校层次、学习形式、工作年限、本公司年限、岗位级别、行业、工作城市名称和公司类型均参与对应维度计分；填写同城同岗参考年薪后才进行相对薪酬比较，否则按折算时薪分档。班车交通节省与额外通勤时间分开计量，食堂按实际节省餐费计量，避免重复计算。评分数据仅保存在本机，不随薪资 JSON 导入/导出。模型参考了开源 Job Worth Calculator 对 PPP、教育/经验、城市、环境、班车和食堂等因素的覆盖，但重构为六维加权模型，并非原项目公式的逐项复刻；城市层级和评分分档均为启发式参考，不代表官方统计或劳动市场权威标准；问卷及报告仅放在设置页，不占用悬浮窗和桌面 Widget。
 
 ### 收入统计
 - 今日已赚取金额 / 今日工作进度
@@ -126,6 +127,7 @@
 ## 项目结构
 
 - `Sources/SalaryClock/SalaryCalculator.swift`：薪资计算、工作日历和配置模型
+- `Sources/SalaryClock/WorkAssessment.swift`、`WorkAssessmentView.swift`：当前工作评分 V2 模型、兼容 V1 的配置持久化结构、雷达图与 HTML 报告导出界面
 - `Sources/SalaryClock/SalaryClockModel.swift`：状态更新、本地持久化及 Widget 共享快照同步
 - `Sources/SalaryClock/SalaryClockWidgetSharedStore.swift`：App Group 原子 JSON 快照读写与诊断日志
 - `Sources/SalaryClock/FloatingWidgetView.swift`：桌面悬浮窗口
@@ -159,7 +161,7 @@ brew install xcodegen
 ## 计算逻辑检查
 
 ```bash
-swiftc -parse-as-library Sources/SalaryClock/SalaryCalculator.swift Sources/SalaryClock/WorkBreakRecord.swift Sources/SalaryClock/NumericFormatting.swift scripts/check-calculator.swift -o /tmp/salary-clock-calculator-check
+swiftc -parse-as-library Sources/SalaryClock/SalaryCalculator.swift Sources/SalaryClock/WorkBreakRecord.swift Sources/SalaryClock/NumericFormatting.swift Sources/SalaryClock/WorkAssessment.swift scripts/check-calculator.swift -o /tmp/salary-clock-calculator-check
 /tmp/salary-clock-calculator-check
 ```
 

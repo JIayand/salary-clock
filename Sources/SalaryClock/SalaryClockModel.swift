@@ -27,6 +27,9 @@ final class SalaryClockModel: ObservableObject {
         }
     }
     @Published var now = Date()
+    @Published var workAssessment = WorkAssessmentProfile() {
+        didSet { saveWorkAssessment() }
+    }
     @Published var reminderStatus = "尚未配置"
     @Published private(set) var breakRecords: [WorkBreakRecord] = []
     @Published private(set) var activeBreak: WorkBreakRecord?
@@ -44,6 +47,7 @@ final class SalaryClockModel: ObservableObject {
     private let overtimeStartedAtKey = "salary-clock.overtime-started-at.v1"
     private let overtimeSessionsKey = "salary-clock.overtime-sessions.v1"
     private let workdayClosedDateKeyName = "salary-clock.workday-closed-date.v1"
+    private let workAssessmentStorageKey = "salary-clock.work-assessment.v1"
 
     init() {
         let sharedDefaults = UserDefaults(suiteName: appGroupID)
@@ -63,6 +67,12 @@ final class SalaryClockModel: ObservableObject {
             }
         } else {
             settings = SalarySettings()
+        }
+        let savedAssessmentData = sharedDefaults?.data(forKey: workAssessmentStorageKey)
+            ?? legacyDefaults?.data(forKey: workAssessmentStorageKey)
+            ?? UserDefaults.standard.data(forKey: workAssessmentStorageKey)
+        if let savedAssessmentData, let savedAssessment = try? JSONDecoder().decode(WorkAssessmentProfile.self, from: savedAssessmentData) {
+            workAssessment = savedAssessment
         }
         if settings.effectiveWorkTrackingEnabled && settings.effectiveWorkTrackingStartedAt == nil {
             settings.effectiveWorkTrackingStartedAt = Date()
@@ -493,6 +503,12 @@ final class SalaryClockModel: ObservableObject {
             sharedDefaults?.set(legacyPosition, forKey: positionKey)
             UserDefaults.standard.set(legacyPosition, forKey: positionKey)
         }
+    }
+
+    private func saveWorkAssessment() {
+        guard let data = try? JSONEncoder().encode(workAssessment) else { return }
+        UserDefaults(suiteName: appGroupID)?.set(data, forKey: workAssessmentStorageKey)
+        UserDefaults.standard.set(data, forKey: workAssessmentStorageKey)
     }
 
     private func save() {
