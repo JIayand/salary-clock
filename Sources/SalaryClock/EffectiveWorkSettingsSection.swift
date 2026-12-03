@@ -76,7 +76,7 @@ struct EffectiveWorkSettingsSection: View {
                     Divider()
                     HStack {
                         Label("实际工作时薪", systemImage: "yensign.circle")
-                        HelpPopover(title: "实际工作时薪", message: "按当日预计工资 ÷（计划工作时长 − 已扣除的摸鱼时长）计算。仅用于工时分析，不改变工资发放或收入累计。")
+                        HelpPopover(title: "实际工作时薪", message: "按日薪 ÷（计划工作时长 − 当日已结束的实际摸鱼记录与完整每日估算）计算。正在进行的休息结束后才计入，因此折算时薪不会随秒级计时动态跳动；仅用于工时分析，不改变工资发放或收入累计。")
                         Spacer()
                         Text(model.settings.privacyMode ? "¥ ••••" : NumericFormatting.currency(model.effectiveHourlyRate))
                             .font(.system(size: 13, weight: .semibold, design: .rounded).monospacedDigit())

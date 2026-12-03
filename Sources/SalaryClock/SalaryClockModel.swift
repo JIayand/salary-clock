@@ -293,7 +293,17 @@ final class SalaryClockModel: ObservableObject {
         max(0, snapshot.elapsedWorkSeconds - todayDeductedBreakSeconds)
     }
     var effectiveHourlyRate: Double {
-        let denominator = max(0, snapshot.todayWorkSeconds - todayDeductedBreakSeconds)
+        // 折算时薪使用已结束的休息记录和当日完整估算值，不跟随秒级计时变化。
+        // 正在进行的休息在结束并保存后才纳入计算。
+        let fixedDeductedBreakSeconds = WorkBreakCalculator.deductedWorkSeconds(
+            records: breakRecords,
+            activeRecord: nil,
+            now: now,
+            on: now,
+            settings: settings,
+            progressiveEstimate: false
+        )
+        let denominator = max(0, snapshot.todayWorkSeconds - fixedDeductedBreakSeconds)
         return denominator > 0 ? snapshot.dailyRate * 3600 / denominator : 0
     }
 

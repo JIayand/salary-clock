@@ -110,7 +110,8 @@ enum WorkBreakCalculator {
         now: Date,
         on date: Date,
         settings: SalarySettings,
-        calendar: Calendar = .current
+        calendar: Calendar = .current,
+        progressiveEstimate: Bool = true
     ) -> TimeInterval {
         let dayStart = calendar.startOfDay(for: date)
         func at(_ hour: Int, _ minute: Int) -> Date {
@@ -163,7 +164,7 @@ enum WorkBreakCalculator {
                 }
             }
             let estimateSeconds = settings.effectiveWorkTrackingEnabled
-                ? Double(estimatedMinutes(for: type, settings: settings)) * 60 * estimateProgress
+                ? Double(estimatedMinutes(for: type, settings: settings)) * 60 * (progressiveEstimate ? estimateProgress : 1)
                 : 0
             return total + max(actualSeconds, estimateSeconds)
         }

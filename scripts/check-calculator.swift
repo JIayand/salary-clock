@@ -59,6 +59,24 @@ struct CalculatorChecks {
         precondition(abs(morning.weekEarned - morning.dailyRate * 1.125) < 0.01, "本周累计收入应包含前一完整工作日和今日实时进度")
         precondition(abs(morning.monthEarned - morning.dailyRate * 16.125) < 0.01, "本月累计收入计算错误")
 
+        // 2026-12-03 是星期四；自然周从 2026-11-30（星期一）开始，
+        // 因此本周累计应比本月累计多出 11 月 30 日这一个完整工作日。
+        let decemberThird = SalaryCalculator.snapshot(
+            settings: settings, now: date(2026, 12, 3, 11, 28), calendar: calendar
+        )
+        let novemberThirtieth = date(2026, 11, 30)
+        precondition(calendar.component(.weekday, from: novemberThirtieth) == 2,
+                     "2026-11-30 应为星期一")
+        precondition(ChinaWorkCalendar.classification(
+            for: novemberThirtieth, settings: settings, calendar: calendar
+        ).isWorkday, "2026-11-30 应按普通工作日计薪")
+        precondition(abs(decemberThird.monthEarned - decemberThird.dailyRate * (2 + decemberThird.progress)) < 0.01,
+                     "2026-12-03 本月累计应包含 12 月 1、2 日完整收入及 3 日实时进度")
+        precondition(abs(decemberThird.weekEarned - decemberThird.dailyRate * (3 + decemberThird.progress)) < 0.01,
+                     "2026-12-03 本周累计应从 11 月 30 日（周一）开始")
+        precondition(abs((decemberThird.weekEarned - decemberThird.monthEarned) - decemberThird.dailyRate) < 0.01,
+                     "跨月自然周的周累计应比本月累计多出 11 月 30 日的一天日薪")
+
         let makeup2026 = SalaryCalculator.snapshot(settings: settings, now: date(2026, 9, 20, 10), calendar: calendar)
         let holiday2026 = SalaryCalculator.snapshot(settings: settings, now: date(2026, 10, 1, 10), calendar: calendar)
         let makeup2027 = SalaryCalculator.snapshot(settings: settings, now: date(2027, 1, 31, 10), calendar: calendar)
@@ -168,6 +186,19 @@ struct CalculatorChecks {
         )
         precondition(abs(estimatedDeduction - 3600) < 0.01,
                      "每日估算应按类型合并，且不得与同类型实际记录重复相加或扣除未启用的吃饭估算")
+        let fixedRateDeductionMorning = WorkBreakCalculator.deductedWorkSeconds(
+            records: [breakRecord], activeRecord: nil,
+            now: date(2026, 11, 24, 10, 0), on: date(2026, 11, 24),
+            settings: estimateSettings, calendar: calendar, progressiveEstimate: false
+        )
+        let fixedRateDeductionEvening = WorkBreakCalculator.deductedWorkSeconds(
+            records: [breakRecord], activeRecord: nil,
+            now: date(2026, 11, 24, 18, 0), on: date(2026, 11, 24),
+            settings: estimateSettings, calendar: calendar, progressiveEstimate: false
+        )
+        precondition(abs(fixedRateDeductionMorning - 3600) < 0.01
+                     && abs(fixedRateDeductionEvening - fixedRateDeductionMorning) < 0.01,
+                     "折算时薪使用完整每日估算与已结束记录，不应随当前时间动态变化")
         let longerActualBreak = WorkBreakRecord(id: UUID(), type: .restroom,
                                                 startTime: date(2026, 11, 24, 10),
                                                 endTime: date(2026, 11, 24, 10, 45), deductFromWork: true)
